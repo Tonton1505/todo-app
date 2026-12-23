@@ -1,25 +1,28 @@
 # Kết quả kiểm thử sau triển khai
 
-> **Trạng thái:** Mẫu chưa điền — chỉ ghi nhận **kết quả thật** sau khi triển khai trên URL công khai.
+> **Trạng thái:** Đã cập nhật kết quả kiểm thử live thật trên `worker1` (`http://13.232.185.4:30080`) cho **T1, T2, T3, T5 (HTTP 200), T6** và **Load test**. Các mục **T4, T7**, nhánh `503` của T5, và đối chiếu CloudWatch vẫn ghi nhận **Chưa chạy** cho tới khi thực thi trực tiếp trên cụm AWS.
 > Tuyệt đối không đưa access key, mật khẩu, token JWT hoặc connection string đầy đủ vào file này hay ảnh chụp minh chứng.
 
-- **URL công khai:** `http://13.232.185.4:30080` *(hoặc `http://13.203.78.19:30080` — lưu ý kiểm tra lại IP sau khi bật EC2 vì không dùng Elastic IP; lần kiểm tra `24/12/2026 01:13` cả 2 URL chưa phản hồi)*
+- **URL công khai:** `http://13.232.185.4:30080` (`worker1` — đã phản hồi HTTP `200`, `Server: nginx/1.27.5`)
+  - *Cần kiểm tra:* `http://13.203.78.19:30080/health` (`worker2`) **timeout / chưa phản hồi** lúc `24/12/2026 01:36` — cần kiểm tra lại trạng thái EC2, Public IP, Security Group / Flannel của `worker2`.
 - **Nền tảng / Region:** AWS EC2 — `ap-south-1` (Mumbai), cụm Kubernetes `v1.30.14` (3 node: `cp`, `worker1`, `worker2`, Flannel CNI)
 - **Phiên bản (Git tag / Image tag):** `v1.0` (`tonton15/todo-backend:v1.0`, `tonton15/todo-frontend:v1.0`, `postgres:17-alpine`)
-- **Ngày kiểm thử:** *(điền)*
-- **Người thực hiện:** *(điền)*
+- **Ngày kiểm thử:** `24/12/2026` (`01:36–01:37 +07:00`)
+- **Người thực hiện:** Bảo Minh (kiểm thử API/UI & load test từ xa bằng `smoke test` + `scripts/load-test.sh`)
 
 ## 1. Bảng kiểm thử T1–T7 (theo đề bài cuối kỳ)
 
 | Mã | Tình huống | Kết quả mong đợi | Trạng thái | Ghi chú / Ảnh minh chứng |
 | :--- | :--- | :--- | :---: | :--- |
-| T1 | Mở URL công khai | Trang web hiển thị bình thường | Chưa chạy | |
-| T2 | Đăng ký và đăng nhập | Người dùng truy cập được chức năng cá nhân; user khác không xem/sửa/xóa được dữ liệu của nhau | Chưa chạy | |
-| T3 | Thêm, sửa, xóa công việc | Đổi tên, mô tả, thời hạn, trạng thái; lọc `Chưa hoàn thành` / `Đã hoàn thành`; dữ liệu thay đổi đúng trong DB | Chưa chạy | |
-| T4 | Khởi động lại ứng dụng | Dữ liệu vẫn còn sau khi restart/tạo lại container gắn lại named volume | Chưa chạy | |
-| T5 | Gọi `/health` | Trả HTTP `200` khi DB kết nối tốt (và `503` khi ngắt DB) | Chưa chạy | |
-| T6 | Gửi dữ liệu không hợp lệ | Title rỗng/toàn dấu cách, sai kiểu, ID không tồn tại, thiếu token → trả lỗi `400`/`401`/`404`, app không dừng | Chưa chạy | |
-| T7 | Xem log trên cloud | Tìm được request bình thường và lỗi thử nghiệm trong log cloud; không lộ mật khẩu/token | Chưa chạy | |
+| T1 | Mở URL công khai | Trang web hiển thị bình thường | PASS | `GET http://13.232.185.4:30080/` → `200 HTML`, giao diện cuối kỳ sạch (không còn telemetry giả giữa kỳ). *Cần bổ sung ảnh chụp trình duyệt cho báo cáo.* |
+| T2 | Đăng ký và đăng nhập | Người dùng truy cập được chức năng cá nhân; user khác không xem/sửa/xóa được dữ liệu của nhau | PASS | Sai mật khẩu → `401`; đăng nhập `demo1@example.test` → `200` + JWT; `/api/auth/me` khớp; đăng ký trùng `DEMO1@EXAMPLE.TEST` → `409`; `demo2@example.test` đăng nhập được (`total=2`) và gọi `GET/PUT/DELETE` vào task của `demo1` → đều trả `404`. *(Không lưu mật khẩu trong Git.)* |
+| T3 | Thêm, sửa, xóa công việc | Đổi tên, mô tả, thời hạn, trạng thái; lọc `Chưa hoàn thành` / `Đã hoàn thành`; dữ liệu thay đổi đúng trong DB | PASS | `demo1@example.test` có sẵn `total=8` (`pending=4`, `completed=4`, tổng bộ lọc khớp `total`); `POST` → `201`, `PUT` đổi đủ trường → `200`, `PATCH` toggle `completed` → `200`, `DELETE` → `200`, `GET` lại → `404` (đã dọn task tạm). |
+| T4 | Khởi động lại ứng dụng | Dữ liệu vẫn còn sau khi restart/tạo lại container gắn lại named volume | Chưa chạy | Đã đạt ở local Compose (xem mục 2); cần thực thi trên pod/DB Kubernetes thật tại `worker1` và lưu minh chứng. |
+| T5 | Gọi `/health` | Trả HTTP `200` khi DB kết nối tốt (và `503` khi ngắt DB) | PASS (HTTP 200) | `GET http://13.232.185.4:30080/health` → `HTTP/1.1 200 OK`, `{"status":"ok","database":"connected"}` (không lộ thông tin nội bộ DB). *Nhánh `503` khi ngắt DB chưa thử trên cloud.* |
+| T6 | Gửi dữ liệu không hợp lệ | Title rỗng/toàn dấu cách, sai kiểu, ID không tồn tại, thiếu token → trả lỗi `400`/`401`/`404`, app không dừng | PASS | Thiếu token gọi `/api/tasks` → `401`; title chỉ khoảng trắng, ngày sai (`2026-02-30`), ID không phải số, `completed=maybe`, JSON lỗi → đều `400`; sau đó `/health` vẫn trả `200`. |
+| T7 | Xem log trên cloud | Tìm được request bình thường và lỗi thử nghiệm trong log cloud; không lộ mật khẩu/token | Chưa chạy | Cần chạy `kubectl logs -n todo-app -l app=backend --tail=100` trên `cp` và lưu minh chứng đã che secret. |
+
+*Tổng hợp smoke test tự động trên `http://13.232.185.4:30080`: `19/19` assertion `PASS`.*
 
 ## 2. Kiểm chứng Database (theo tài liệu *Cloud Database*)
 
@@ -38,6 +41,11 @@
 
 ## 3. Kiểm thử tải (điểm cộng, nếu thực hiện)
 
-- Lệnh đã chạy: *(điền)*
-- Thông lượng (req/s), độ trễ min/avg/max, tỷ lệ lỗi HTTP: *(điền)*
-- Đối chiếu với CPU/RAM/DB connections trên CloudWatch: *(điền)*
+- **Lệnh đã chạy:** `scripts/load-test.sh http://13.232.185.4:30080/health 100 10` (`2026-12-24T01:37:45+07:00`)
+- **Thông lượng (req/s), độ trễ min/avg/max, tỷ lệ lỗi HTTP:**
+  - Thời gian hoàn tất: `5.16 s`
+  - HTTP `2xx` (`HTTP 200`): `100 / 100 (100.00%)`
+  - Lỗi / Non-2xx: `0`
+  - Thông lượng: `19.39 req/s`
+  - Độ trễ (ms): `min=273.49`, `avg=299.67`, `max=376.71`
+- **Đối chiếu với CPU/RAM/DB connections trên CloudWatch:** *Chưa đính kèm — cần Đình Hiếu chụp biểu đồ CloudWatch Metrics (`CPUUtilization`, `NetworkIn`, `NetworkOut`) của các EC2 tại thời điểm chạy lại tải và đối chiếu `pg_stat_activity`.*
