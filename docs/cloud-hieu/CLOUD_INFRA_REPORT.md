@@ -15,7 +15,7 @@
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **`cp`** | `control-plane` | `c7i-flex.large` | Ubuntu 26.04.1 LTS / `7.0.0-1021-aws` | `containerd://2.2.2` | `172.31.6.186` | `65.0.106.149` |
 | **`worker1`** | Worker Node 1 | `t3.small` | Ubuntu 26.04.1 LTS / `7.0.0-1021-aws` | `containerd://2.2.2` | `172.31.9.151` | `13.232.185.4` |
-| **`worker2`** | Worker Node 2 | `t3.small` | Ubuntu 26.04.1 LTS / `7.0.0-1021-aws` | `containerd://2.2.2` | `172.31.11.176` | `13.203.78.19` |
+| **`worker2`** | Worker Node 2 | `t3.small` | Ubuntu 26.04.1 LTS / `7.0.0-1021-aws` | `containerd://2.2.2` | `172.31.11.176` | `13.203.157.83` *(cấp mới sau Stop/Start; IP cũ: `13.203.78.19`)* |
 
 ---
 
@@ -34,7 +34,7 @@
    * **Frontend (`tonton15/todo-frontend:v1.0`)**: `replicas: 2`, `podAntiAffinity`, override `ConfigMap` Nginx DNS resolver sang CoreDNS Kubernetes (`10.96.0.10`), `Service` `NodePort` cổng **`30080`**.
 
 * **URL công khai kiểm thử:**
-  * Web UI: `http://13.232.185.4:30080` (hoặc `http://13.203.78.19:30080`)
+  * Web UI: `http://13.232.185.4:30080` (hoặc `http://13.203.157.83:30080`)
   * Healthcheck: `http://13.232.185.4:30080/health`
 
 ---

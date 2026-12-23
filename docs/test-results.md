@@ -3,8 +3,7 @@
 > **Trạng thái:** Đã cập nhật kết quả kiểm thử live thật trên `worker1` (`http://13.232.185.4:30080`) cho **T1, T2, T3, T5 (HTTP 200), T6** và **Load test**. Các mục **T4, T7**, nhánh `503` của T5, và đối chiếu CloudWatch vẫn ghi nhận **Chưa chạy** cho tới khi thực thi trực tiếp trên cụm AWS.
 > Tuyệt đối không đưa access key, mật khẩu, token JWT hoặc connection string đầy đủ vào file này hay ảnh chụp minh chứng.
 
-- **URL công khai:** `http://13.232.185.4:30080` (`worker1` — đã phản hồi HTTP `200`, `Server: nginx/1.27.5`)
-  - *Cần kiểm tra:* `http://13.203.78.19:30080/health` (`worker2`) **timeout / chưa phản hồi** lúc `24/12/2026 01:36` — cần kiểm tra lại trạng thái EC2, Public IP, Security Group / Flannel của `worker2`.
+- **URL công khai:** `http://13.232.185.4:30080` (`worker1`) và `http://13.203.157.83:30080` (`worker2`, IP cấp mới sau Stop/Start; IP cũ `13.203.78.19`) — cả 2 đều đã phản hồi `HTTP/1.1 200 OK` tại `/health` (`Server: nginx/1.27.5`, `{"status":"ok","database":"connected"}`, xác nhận lúc `24/12/2026 01:56 +07:00`).
 - **Nền tảng / Region:** AWS EC2 — `ap-south-1` (Mumbai), cụm Kubernetes `v1.30.14` (3 node: `cp`, `worker1`, `worker2`, Flannel CNI)
 - **Phiên bản (Git tag / Image tag):** `v1.0` (`tonton15/todo-backend:v1.0`, `tonton15/todo-frontend:v1.0`, `postgres:17-alpine`)
 - **Ngày kiểm thử:** `24/12/2026` (`01:36–01:37 +07:00`)
