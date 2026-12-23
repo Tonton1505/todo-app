@@ -1,7 +1,7 @@
 # Báo cáo Phần Hạ tầng Cloud, Bảo mật, Giám sát & Chi phí (Đình Hiếu — 33,3%)
 
 > **Ghi chú đồng bộ kiến trúc (đã thống nhất cả 3 thành viên):**
-> Thay vì chỉ chạy 1 EC2 + Docker Compose (`ap-southeast-1`), nhóm triển khai **3 máy ảo AWS EC2 chạy Kubernetes thật (`cp`, `worker1`, `worker2`) tại Region `ap-south-1` (Mumbai)** để đạt độ sẵn sàng cao (High Availability), phân tải Pod trên 2 worker và kiểm chứng kịch bản chịu lỗi khi tắt node. Toàn bộ container image giữ nguyên bản build từ CI/CD của Bảo Minh: `tonton15/todo-backend:v1.0`, `tonton15/todo-frontend:v1.0`, và `postgres:17-alpine`.
+> Nhóm thống nhất giữ **3 máy ảo AWS EC2 chạy Kubernetes thật (`cp`, `worker1`, `worker2`) tại Region `ap-south-1` (Mumbai)** để vận hành ứng dụng với 2 replicas cho Frontend/Backend và kiểm chứng chịu lỗi khi tắt `worker2`. Toàn bộ container image giữ nguyên bản build từ CI/CD: `tonton15/todo-backend:v1.0`, `tonton15/todo-frontend:v1.0`, và `postgres:17-alpine`. *(Bản `terraform/` 1-EC2 `ap-southeast-1` cũ đã được gỡ khỏi `main` để đảm bảo đồng nhất.)*
 
 ---
 
@@ -42,14 +42,16 @@
 ## 3. Quản lý Cấu hình, Secret, MFA, IAM & Firewall
 * **Cấu hình & Secret:** Biến thường đặt trong `ConfigMap` (`k8s/01-configmap.yaml`); mật khẩu DB (`POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, `DB_PASSWORD`) và `JWT_SECRET` đặt trong `Secret` (`k8s/02-secret.yaml`, đã chặn trong `.gitignore`, trên Git chỉ có `02-secret.example.yaml`).
 * **Bảo mật tài khoản Cloud:**
-  * Bật **MFA** (xác thực đa yếu tố) trên tài khoản AWS root. *(Đính kèm ảnh `evidence/05-iam-mfa-budget.png` đã che thông tin nhạy cảm.)*
+  * Bật **MFA** (xác thực đa yếu tố) trên tài khoản AWS root. *(Chờ đính kèm ảnh minh chứng `evidence/05-iam-mfa-budget.png` đã che thông tin nhạy cảm.)*
   * Tạo **IAM user riêng** (quyền vừa đủ cho thao tác EC2 hằng ngày, không dùng root).
+* **Cách tạo 3 EC2:** *(cần ghi rõ thực tế đã tạo tay trên AWS Console hay bằng IaC khi đưa vào báo cáo PDF).*
 * **Security Group (`k8s-cluster-sg` — `sg-0228865812c4df79f`):**
-  * `SSH` (`22`): giới hạn IP quản trị *(khuyến nghị `/32` khi chấm)*.
-  * `Custom TCP` (`6443`): Kubernetes API Server.
+  * `SSH` (`22`): giới hạn IP quản trị `/32` *(cần xác nhận lại rule trước khi chấm)*.
+  * `Custom TCP` (`6443`): Kubernetes API Server *(cần xác nhận giới hạn chỉ nội bộ VPC/SG và IP admin, không mở `0.0.0.0/0`)*.
   * `Custom TCP` (`30080`): truy cập Web Frontend qua NodePort.
   * `All traffic` nội bộ từ chính `sg-0228865812c4df79f`: giao tiếp Flannel & cụm K8s.
   * **Khóa kín cổng `5000` (Backend) và `5432` (PostgreSQL)** khỏi Internet.
+* **Giới hạn DB HA cần ghi rõ trong báo cáo:** PostgreSQL (`k8s/03-postgres.yaml`) dùng `hostPath` gắn cố định trên `worker1`; nếu `worker1` ngừng hoạt động thì chỉ `backend`/`frontend` có replica dự phòng, **database không tự chuyển sang `worker2`**.
 * **AWS Budget Alert:** thiết lập mức `$5/tháng`, cảnh báo `20% / 60% / 100%` (`$1 / $3 / $5`) gửi email cả 3 thành viên. *(Lưu ý: Budget alert chỉ gửi cảnh báo, **không tự tắt** tài nguyên.)*
 
 ---
@@ -57,7 +59,7 @@
 ## 4. Giám sát (Logs & Metrics) và Kịch bản Chịu lỗi
 * **Application Logs (T7):** xem log trực tiếp không lộ mật khẩu/token bằng `kubectl logs -n todo-app -l app=backend --tail=100` (ghi nhận cả request thường HTTP 200 và request lỗi thử nghiệm HTTP 400).
 * **CloudWatch Metrics:** theo dõi miễn phí `CPUUtilization`, `NetworkIn`, `NetworkOut` của 3 EC2 trong **CloudWatch → Metrics → EC2**; chụp lại biểu đồ trước/trong khi Duy Anh chạy `scripts/load-test.sh`.
-* **Kịch bản chịu lỗi (Fault Tolerance):** dừng `worker2` trên AWS Console → `kubectl get nodes -w` ghi nhận `worker2` chuyển `NotReady` → Pod `backend`/`frontend` trên `worker2` được Kubernetes tự động lập lịch lại sang `worker1` → ứng dụng vẫn phục vụ bình thường qua `http://13.232.185.4:30080`. Log chi tiết lưu tại `docs/cloud-hieu/failover-log-aws-*.txt`.
+* **Kịch bản chịu lỗi (Fault Tolerance):** dừng `worker2` trên AWS Console → `kubectl get nodes -w` ghi nhận `worker2` chuyển `NotReady` → Pod `backend`/`frontend` trên `worker2` được Kubernetes tự động lập lịch lại sang `worker1` → ứng dụng vẫn phục vụ bình thường qua `http://<PUBLIC_IP_WORKER1>:30080`. *(Chờ chạy thật `scripts/cloud/03-collect-failover-evidence.sh` và lưu log vào `docs/cloud-hieu/failover-log-aws-*.txt`.)*
 
 ---
 

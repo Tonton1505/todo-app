@@ -45,6 +45,9 @@ jobs:
           bash -n scripts/backup-restore-db.sh
           bash -n scripts/load-test.sh
           bash -n scripts/build-and-push.sh
+          bash -n scripts/cloud/01-setup-k8s-node.sh
+          bash -n scripts/cloud/02-deploy-k8s-app.sh
+          bash -n scripts/cloud/03-collect-failover-evidence.sh
 
   docker:
     name: Build & push versioned Docker images
