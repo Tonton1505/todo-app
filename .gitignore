@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 *.env
+k8s/02-secret.yaml
 *.pem
 *.key
 *.crt
