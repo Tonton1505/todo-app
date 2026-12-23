@@ -1,0 +1,91 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  verify:
+    name: Verify code & build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fail if secret env file is tracked in Git
+        run: |
+          if git ls-files | grep -E '(^|/)\.env$|\.pem$|\.key$|\.tfstate$'; then
+            echo "ERROR: Sensitive file tracked in Git!"
+            exit 1
+          fi
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install & check backend
+        working-directory: backend
+        run: |
+          npm ci
+          npm run check
+
+      - name: Install & build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Validate shell script syntax
+        run: |
+          sh -n database/init/02-app-user.sh
+          bash -n scripts/backup-restore-db.sh
+          bash -n scripts/load-test.sh
+          bash -n scripts/build-and-push.sh
+
+  docker:
+    name: Build & push versioned Docker images
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine immutable image tag (never latest)
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build backend & frontend images (no push on PR)
+        run: |
+          docker build -t "local/todo-backend:${{ steps.meta.outputs.tag }}" ./backend
+          docker build -t "local/todo-frontend:${{ steps.meta.outputs.tag }}" ./frontend
+
+      - name: Push to Docker Hub if secrets are configured (push events only)
+        if: github.event_name == 'push'
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          IMAGE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          if [ -z "$DOCKERHUB_USERNAME" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
+            echo "Docker Hub secrets not set; skipping push."
+            exit 0
+          fi
+          echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+          docker tag "local/todo-backend:${IMAGE_TAG}" "${DOCKERHUB_USERNAME}/todo-backend:${IMAGE_TAG}"
+          docker tag "local/todo-frontend:${IMAGE_TAG}" "${DOCKERHUB_USERNAME}/todo-frontend:${IMAGE_TAG}"
+          docker push "${DOCKERHUB_USERNAME}/todo-backend:${IMAGE_TAG}"
+          docker push "${DOCKERHUB_USERNAME}/todo-frontend:${IMAGE_TAG}"

@@ -1,181 +1,173 @@
-# BÀI TẬP GIỮA KỲ — KHOÁ CKA 2026
-## ĐỀ TÀI: TRIỂN KHAI ỨNG DỤNG WEB VỚI DOCKER VÀ KUBERNETES
+# Ứng dụng Quản lý Công việc Cá nhân trên Cloud
 
-> **Học phần:** Điện toán đám mây (Cloud Computing)  
-> **Cụm Kubernetes:** 1 Control Plane (`cp`) và 2 Worker Node (`worker1`, `worker2`)  
-> **Mã nguồn:** Full-stack Todo App (Node.js Express + React Vite + PostgreSQL 16 Alpine)  
-> **Repository GitHub:** [https://github.com/Tonton1505/todo-app](https://github.com/Tonton1505/todo-app) (Nhánh `feature/dev-todo-app`)  
-> **Docker Hub Registry:** [https://hub.docker.com/u/tonton15](https://hub.docker.com/u/tonton15)
+> **Học phần:** Điện toán đám mây (Cloud Computing) — Project cuối kỳ  
+> **Lưu trữ bài giữa kỳ:** Toàn bộ mã nguồn, manifest K8s và tài liệu giữa kỳ được giữ nguyên tại Git tag `archive/midterm-cka`.
 
 ---
 
-## 👥 BẢNG PHÂN CÔNG NHIỆM VỤ NHÓM
+## 1. Mô tả project & Thành viên nhóm
 
-| Thành viên | Vai trò | Nhiệm vụ đảm trách | Điểm mục tiêu |
-| :--- | :--- | :--- | :---: |
-| **Thành viên 1** | **App & Docker Engineer** | - Viết mã nguồn Backend API (Node.js) & Frontend UI (React + TailwindCSS).<br/>- Thiết kế 2 phiên bản giao diện: `v1.0` (Royal Blue) & `v2.0` (Hot Update Cam/Đỏ).<br/>- Viết Multi-stage `Dockerfile`, build và gắn tag phiên bản chuẩn, đẩy lên Docker Hub (`tonton15`). | **2.0 điểm** |
-| **Thành viên 2** | **Cloud & Cluster Admin** | - Khởi tạo 3 máy ảo Cloud: `cp` (Control Plane), `worker1`, `worker2` (Worker Nodes).<br/>- Cài đặt `containerd`, `kubeadm`, `kubelet` và cấu hình CNI mạng Flannel/Calico.<br/>- Đảm bảo toàn bộ 3 node ở trạng thái `Ready`.<br/>- Thực thi kịch bản tắt nguồn máy ảo `worker2` trên Cloud để kiểm tra tính chịu lỗi (Fault Tolerance). | **2.0 điểm** |
-| **Thành viên 3** | **K8s Deploy & Ops** | - Xây dựng hệ thống 7 file YAML Declarative trong thư mục `k8s/`.<br/>- Triển khai toàn bộ cụm qua lệnh `kubectl apply -f k8s/`.<br/>- Điều phối kịch bản vận hành: Scale 4 replicas, Rolling Update lên `v2.0` và Rollback về `v1.0`.<br/>- Chủ trì biên soạn tài liệu và tổng hợp báo cáo. | **2.5 điểm** |
+Ứng dụng web quản lý công việc cá nhân gồm các chức năng: đăng ký, đăng nhập, thêm công việc (tên, mô tả, thời hạn), xem danh sách theo từng người dùng, cập nhật (tên, mô tả, thời hạn, trạng thái), xóa công việc, lọc theo trạng thái **`Chưa hoàn thành`** và **`Đã hoàn thành`**, lưu dữ liệu bền vững trong PostgreSQL 17 và cung cấp endpoint kiểm tra trạng thái **`/health`**.
+
+| Thành viên | Vai trò chính | Tỷ lệ đóng góp |
+| :--- | :--- | :---: |
+| Bảo Minh | Phát triển ứng dụng (Backend + Frontend), Docker, CI/CD, khung Terraform/scripts | 33,3% |
+| Đình Hiếu | Hạ tầng Cloud, bảo mật (MFA/IAM/SG/secret), CloudWatch, dự toán chi phí & dọn tài nguyên | 33,3% |
+| Duy Anh | Database thực nghiệm, kiểm thử T1–T7 & load test, sơ đồ, tài liệu & tổng hợp nộp bài | 33,3% |
+
+*(Ghi chú: Cần xác nhận với giảng viên về quy mô nhóm 3 thành viên so với mức 5 sinh viên ghi trong đề.)*
 
 ---
 
-## 🏛️ SƠ ĐỒ KIẾN TRÚC HỆ THỐNG TRÊN KUBERNETES
+## 2. Sơ đồ kiến trúc
+
+> Ảnh sơ đồ chính thức sẽ được Duy Anh xuất tại `docs/architecture.png` khớp đúng hệ thống đang chạy.
 
 ```mermaid
-graph TD
-    User["🌐 Người dùng (Trình duyệt)"] -->|"Cổng NodePort: 30080"| FESvc["Service: frontend-service (NodePort: 30080)"]
-
-    subgraph K8sCluster ["☸ CỤM KUBERNETES (Namespace: cloud-web-app)"]
-        subgraph CP ["🖥️ Control Plane (cp)"]
-            API["kube-apiserver"]
-            Sched["kube-scheduler"]
-            CM["controller-manager"]
-            ETCD[("etcd datastore")]
-        end
-
-        subgraph W1 ["🖥️ Worker Node 1 (worker1)"]
-            PodFE1["Pod: frontend-deployment (Replica 1)<br/>tonton15/todo-frontend:v1.0"]
-            PodBE1["Pod: backend-deployment (Replica 1)<br/>tonton15/todo-backend:v1.0"]
-            PodDB["Pod: db-deployment (PostgreSQL 16)<br/>Gắn PVC 1Gi Bền vững"]
-        end
-
-        subgraph W2 ["🖥️ Worker Node 2 (worker2) — Kịch bản Chịu lỗi"]
-            PodFE2["Pod: frontend-deployment (Replica 2)<br/>tonton15/todo-frontend:v1.0"]
-            PodBE2["Pod: backend-deployment (Replica 2)<br/>tonton15/todo-backend:v1.0"]
-        end
-
-        FESvc --> PodFE1
-        FESvc --> PodFE2
-
-        PodFE1 -->|"Reverse Proxy /api/tasks"| BESvc["Service: backend-service (ClusterIP: 5000)"]
-        PodFE2 -->|"Reverse Proxy /api/tasks"| BESvc
-
-        BESvc --> PodBE1
-        BESvc --> PodBE2
-
-        PodBE1 -->|"TCP :5432"| DBSvc["Service: db-service (ClusterIP: 5432)"]
-        PodBE2 -->|"TCP :5432"| DBSvc
-
-        DBSvc --> PodDB
-    end
+flowchart LR
+  User["Trình duyệt người dùng"] -->|"HTTP :80 (tùy chọn HTTPS :443)"| FE["frontend (Nginx 1.27 Alpine)<br/>Static React + reverse proxy /api/, /health"]
+  FE -->|"Mạng Docker nội bộ :5000"| BE["backend (Node.js 20 / Express)<br/>JWT + bcryptjs + pg Pool (app_user)"]
+  BE -->|"Mạng Docker nội bộ :5432"| DB[("db (PostgreSQL 17 Alpine)<br/>Named volume: pgdata")]
+  FE -. "awslogs (7 ngày)" .-> CW["AWS CloudWatch Logs & Metrics"]
+  BE -. "awslogs (7 ngày)" .-> CW
+  DB -. "awslogs (7 ngày)" .-> CW
 ```
+
+*Lưu ý về phạm vi DB:* PostgreSQL chạy trong container Docker trên cùng máy ảo EC2 với named volume `pgdata` (tự quản lý backup/cập nhật, **không** phải dịch vụ Managed RDS).
 
 ---
 
-## 📦 DOCKER HUB REGISTRY IMAGES (ĐÃ PUBLISH)
+## 3. Công nghệ & Dịch vụ Cloud
 
-> **Lưu ý quan trọng theo đề bài:** Tuyệt đối **không sử dụng tag `latest`**, toàn bộ images đều được định danh phiên bản rõ ràng:
-
-1. **Backend Service:**
-   - Image: `tonton15/todo-backend:v1.0`
-   - Kích thước: ~180MB (Node.js 18 Alpine tối ưu hoá môi trường production).
-2. **Frontend Service (Phiên bản v1.0 - Royal Blue):**
-   - Image: `tonton15/todo-frontend:v1.0`
-   - Kích thước: ~25MB (Multi-stage build với Nginx Alpine).
-3. **Frontend Service (Phiên bản v2.0 - Hot Update Cam/Đỏ):**
-   - Image: `tonton15/todo-frontend:v2.0`
-   - Kích thước: ~25MB (Phục vụ kịch bản Rolling Update & Rollback).
+- **Frontend:** React 18, Vite 6, TailwindCSS 3, Nginx 1.27 Alpine (multi-stage build, reverse proxy `/api/` và `/health`).
+- **Backend:** Node.js 20 Alpine, Express 4, `pg`, `bcryptjs`, `jsonwebtoken`.
+- **Database:** PostgreSQL 17 Alpine (`users`–`tasks`, role ít quyền `app_user`, index `(user_id, completed)` và `(user_id, due_date)`).
+- **Container & Registry:** Docker, Docker Compose, Docker Hub (`tonton15/todo-backend:v1.0`, `tonton15/todo-frontend:v1.0` — không dùng `latest`).
+- **Cloud (dự kiến tối ưu 0 đ):** AWS Free Tier / Student credit tại region **`ap-southeast-1` (Singapore)** — 1 EC2 (`t3.micro`, 20 GB `gp3`, 1 Public IPv4), Security Group khóa chặt (`80` công khai, tùy chọn `443`, `22` chỉ IP admin, khóa kín `5000` & `5432`), IAM Role tối thiểu cho CloudWatch Logs (retention 7 ngày) & Metrics (EC2 CPU/Network có sẵn miễn phí; RAM/disk nếu cần xem trên CloudWatch thì cài thêm CloudWatch Agent), AWS Budgets Alert.
+- **IaC & CI/CD:** Terraform (`terraform/`), GitHub Actions (`.github/workflows/ci-cd.yml`).
 
 ---
 
-## 📂 CẤU TRÚC THƯ MỤC DỰ ÁN
+## 4. Cách chạy trên máy cá nhân
 
-```bash
-todo-app/
-├── backend/                  # Mã nguồn Backend (Node.js Express + pg)
-│   ├── server.js             # RESTful API, Health check, Metadata injector
-│   ├── package.json          # Dependencies
-│   └── Dockerfile            # Dockerfile backend môi trường production
-├── frontend/                 # Mã nguồn Frontend (React Vite + TailwindCSS)
-│   ├── src/
-│   │   ├── App.jsx           # Component chính (Hỗ trợ chuyển đổi v1.0 & v2.0)
-│   │   ├── App.v1.jsx        # Bản lưu trữ v1.0
-│   │   ├── App.v2.jsx        # Bản lưu trữ v2.0
-│   │   └── index.css         # Tailwind base & Font Google Inter
-│   ├── nginx.conf            # Reverse Proxy, SPA fallback & Gzip
-│   └── Dockerfile            # Multi-stage Dockerfile tối ưu kích thước
-├── k8s/                      # Hệ thống 7 Manifests Kubernetes Declarative
-│   ├── namespace.yaml        # Tạo không gian tên độc lập: cloud-web-app
-│   ├── db-deployment.yaml    # PostgreSQL Deployment + PersistentVolumeClaim 1Gi
-│   ├── db-service.yaml       # ClusterIP cho Database (Port 5432)
-│   ├── backend-deployment.yaml # Backend 2 replicas + podAntiAffinity phân bố 2 worker
-│   ├── backend-service.yaml  # ClusterIP cho Backend API (Port 5000)
-│   ├── frontend-deployment.yaml# Frontend 2 replicas + podAntiAffinity phân bố 2 worker
-│   └── frontend-service.yaml # NodePort công khai ra ngoài (Port 30080)
-├── docs/                     # Tài liệu thiết kế & Báo cáo chi tiết giữa kỳ
-└── README.md                 # Hướng dẫn tổng quan & Thực thi vận hành
-```
+1. Sao chép file cấu hình mẫu và tự điền giá trị bí mật trên máy mình (không commit `.env`):
+   ```bash
+   cp .env.example .env
+   ```
+   Đảm bảo `DB_PASSWORD` trùng với `APP_DB_PASSWORD`, và đặt `JWT_SECRET` ngẫu nhiên tối thiểu 16–32 ký tự (`openssl rand -hex 32`).
+2. Khởi chạy toàn bộ 3 dịch vụ bằng Docker Compose:
+   ```bash
+   docker compose up --build -d
+   ```
+3. Kiểm tra trạng thái container và endpoint `/health`:
+   ```bash
+   docker compose ps
+   curl http://localhost/health
+   ```
+4. Nạp tài khoản demo và dữ liệu mẫu (không hardcode mật khẩu trong Git):
+   ```bash
+   docker compose exec -e DEMO_USER_PASSWORD='<mat_khau_demo>' backend node seed.js
+   ```
+   Hai tài khoản demo giả được tạo: `demo1@example.test` (8 công việc: 4 `Chưa hoàn thành`, 4 `Đã hoàn thành`) và `demo2@example.test` (2 công việc để kiểm tra cách ly dữ liệu).
+5. Truy cập `http://localhost` trên trình duyệt.
+
+*Lưu ý khi phát triển cục bộ không qua Docker Compose:* chạy `npm ci` trong `backend/` và `frontend/`, trỏ `.env` tới PostgreSQL 17 đã chạy `database/init/01-schema.sql` và `database/init/02-app-user.sh`, rồi chạy `npm start` (cổng `5000`) và `npm run dev` (cổng `3000`, đã proxy `/api` và `/health`).
 
 ---
 
-## 🚀 HƯỚNG DẪN TRIỂN KHAI TRÊN KUBERNETES
+## 5. Cách build & đẩy Docker image
 
-### Bước 1: Kiểm tra trạng thái cụm 3 Node (Thành viên 2)
 ```bash
-kubectl get nodes -o wide
-```
-*Kết quả yêu cầu:* Cả 3 node `cp`, `worker1`, `worker2` đều ở trạng thái **`Ready`**.
+# Build cục bộ (Linux/macOS/Git Bash)
+./scripts/build-and-push.sh tonton15 v1.0
 
-### Bước 2: Triển khai toàn bộ ứng dụng bằng một lệnh duy nhất
-```bash
-kubectl apply -f k8s/
+# Build và đẩy lên Docker Hub (sau khi chạy `docker login`)
+./scripts/build-and-push.sh tonton15 v1.0 --push
 ```
 
-### Bước 3: Kiểm tra trạng thái toàn bộ tài nguyên
-```bash
-kubectl get all -n cloud-web-app -o wide
+Trên Windows PowerShell:
+```powershell
+.\scripts\build-and-push.ps1 -DockerUser tonton15 -ImageTag v1.0
+.\scripts\build-and-push.ps1 -DockerUser tonton15 -ImageTag v1.0 -Push
 ```
 
-### Bước 4: Truy cập ứng dụng từ trình duyệt
-Mở trình duyệt và truy cập vào IP của bất kỳ Worker Node nào theo cổng NodePort:
-```text
-http://<IP_WORKER1_HOẶC_WORKER2>:30080
-```
+*(Script tự từ chối tag `latest`.)*
 
 ---
 
-## 🛠️ THỰC THI CÁC KỊCH BẢN VẬN HÀNH (DEMO TRƯỚC LỚP)
+## 6. Các bước triển khai lên AWS EC2 (dùng Terraform)
 
-### Kịch bản 1: Mở rộng quy mô (Scale lên 4 Replicas)
-Nâng số lượng Pod Backend lên 4 để đáp ứng lưu lượng truy cập cao:
-```bash
-kubectl scale deployment/backend-deployment --replicas=4 -n cloud-web-app
-kubectl get pods -n cloud-web-app -l app=backend -w
-```
+1. Bật **MFA** trên tài khoản AWS root, tạo **IAM user** có quyền cần thiết (không dùng root hằng ngày) và tạo **EC2 Key Pair** trên AWS Console (lưu file `.pem` ngoài Git).
+2. Điền biến Terraform:
+   ```bash
+   cd terraform
+   cp terraform.tfvars.example terraform.tfvars
+   # Sửa key_name, admin_ssh_cidr (<IP_CUA_BAN>/32), alert_emails
+   terraform init
+   terraform plan
+   terraform apply
+   ```
+3. SSH vào máy ảo EC2 bằng lệnh in ra từ `terraform output ssh_command`.
+4. Clone repository, tạo file `.env` thật trên server (từ `.env.example`, điền `AWS_REGION`, `AWS_CLOUDWATCH_LOG_GROUP` đúng với Terraform output).
+5. Khởi chạy bằng Docker Hub images và gửi log sang CloudWatch:
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.cloud.yml pull
+   docker compose -f docker-compose.yml -f docker-compose.cloud.yml up -d
+   docker compose -f docker-compose.yml -f docker-compose.cloud.yml logs -f --tail=50
+   ```
+6. Nạp dữ liệu demo (bước 4 mục 4) và kiểm tra URL công khai từ `terraform output app_url` và `health_url`.
 
-### Kịch bản 2: Cập nhật không gián đoạn (Rolling Update lên v2.0)
-Nâng cấp giao diện Frontend từ `v1.0` lên bản `v2.0` (Zero Downtime):
-```bash
-kubectl set image deployment/frontend-deployment frontend=tonton15/todo-frontend:v2.0 -n cloud-web-app
-kubectl rollout status deployment/frontend-deployment -n cloud-web-app
-```
-*Quan sát:* Giao diện trên trình duyệt tự động đổi sang màu **Cam/Đỏ (Hot Update)** kèm icon `🔥`.
-
-### Kịch bản 3: Hoàn tác phiên bản (Rollback về v1.0)
-Hoàn tác về phiên bản cũ ngay lập tức nếu phát hiện sự cố:
-```bash
-kubectl rollout undo deployment/frontend-deployment -n cloud-web-app
-kubectl rollout status deployment/frontend-deployment -n cloud-web-app
-```
-*Quan sát:* Giao diện quay trở lại màu **Xanh Dương (v1.0)** nguyên bản.
-
-### Kịch bản 4: Kiểm thử chịu lỗi (Fault Tolerance — Tắt Worker Node 2)
-1. Trên giao diện Cloud Console (AWS/GCP/Azure/DigitalOcean), nhấn **Stop / Terminate** máy ảo `worker2`.
-2. Quan sát cụm phát hiện node chết và tự động phục hồi Pod:
-```bash
-kubectl get nodes -w
-# Node worker2 sẽ chuyển sang trạng thái: NotReady
-
-kubectl get pods -n cloud-web-app -o wide -w
-# Sau thời gian pod-eviction-timeout, Kubernetes tự động tái tạo Pod mới trên worker1!
-```
-3. Truy cập lại `http://<IP_WORKER1>:30080`: Ứng dụng vẫn hoạt động bình thường, dữ liệu công việc trong PostgreSQL vẫn được bảo toàn nguyên vẹn nhờ PersistentVolumeClaim.
+*(Nếu nhóm bật HTTPS miễn phí với DuckDNS + Let's Encrypt: đặt `enable_https = true` trong `terraform.tfvars` để mở cổng `443`.)*
 
 ---
 
-## 🏆 KẾT LUẬN & ĐÁNH GIÁ
-Dự án đã đáp ứng đầy đủ và chuẩn xác 100% các tiêu chí kỹ thuật trong đề thi CKA 2026:
-- Tự viết ứng dụng hoàn chỉnh, có kết nối Database PostgreSQL.
-- Đóng gói Docker Multi-stage tối ưu dung lượng, đẩy đủ image tag `v1.0` và `v2.0` lên Docker Hub.
-- Kiến trúc Kubernetes High Availability phân bố tải đều 2 Worker node qua `podAntiAffinity`.
-- Khả năng tự phục hồi (Self-healing) và chịu lỗi (Fault Tolerance) đã được kiểm nghiệm thực tế.
+## 7. Các biến môi trường cần cấu hình
+
+Xem đầy đủ tên biến và giá trị mẫu tại [`.env.example`](.env.example). Các nhóm chính:
+- **PostgreSQL init:** `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `APP_DB_USER`, `APP_DB_PASSWORD`.
+- **Backend:** `PORT`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_POOL_MAX`, `DB_SSL`, `DB_SSL_CA_PATH`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CORS_ORIGIN`.
+- **Frontend / Compose:** `APP_PORT`, `DOCKER_IMAGE_PREFIX`, `IMAGE_TAG`.
+- **Seed demo:** `DEMO_USER_PASSWORD`.
+- **CloudWatch Logs (trên EC2):** `AWS_REGION`, `AWS_CLOUDWATCH_LOG_GROUP`.
+
+---
+
+## 8. Cách kiểm thử và xem log
+
+- **Kiểm tra trạng thái `/health`:**
+  ```bash
+  curl -i http://<PUBLIC_IP>/health
+  ```
+- **Xem log container cục bộ / trên EC2:**
+  ```bash
+  docker compose logs -f backend
+  docker compose logs -f frontend
+  docker compose logs -f db
+  ```
+  Trên AWS Console: mở **CloudWatch → Log groups → `/todo-app/production`** (streams: `backend`, `frontend`, `db`).
+- **Kiểm chứng Database (ràng buộc `UNIQUE`, `CHECK`, `ROLLBACK`, `EXPLAIN`, `pg_stat_activity`):** xem [`database/verify-db.sql`](database/verify-db.sql).
+- **Sao lưu và kiểm chứng khôi phục (`pg_dump -Fc` / `pg_restore`):**
+  ```bash
+  ./scripts/backup-restore-db.sh backup
+  ./scripts/backup-restore-db.sh verify-restore backups/<ten_file>.dump
+  ```
+- **Kiểm thử tải đồng thời:**
+  ```bash
+  ./scripts/load-test.sh http://<PUBLIC_IP>/health 200 10
+  ```
+- **Ghi nhận kết quả T1–T7:** cập nhật vào [`docs/test-results.md`](docs/test-results.md) (đã che toàn bộ thông tin bí mật).
+
+---
+
+## 9. Cách xóa toàn bộ tài nguyên cloud sau khi chấm
+
+1. Sao lưu đầy đủ ảnh minh chứng, log cần thiết và file backup cần giữ (ngoài Git).
+2. Xóa toàn bộ tài nguyên do Terraform quản lý:
+   ```bash
+   cd terraform
+   terraform destroy
+   ```
+3. Kiểm tra thủ công trên AWS Console tại region `ap-southeast-1`:
+   - **EC2:** không còn instance đang chạy, không còn Elastic IP thừa, không còn EBS volume/snapshot thừa.
+   - **CloudWatch:** kiểm tra log group `/todo-app/production` đã xóa hoặc hết hạn.
+   - **Billing:** xác nhận không còn chi phí phát sinh tiếp.

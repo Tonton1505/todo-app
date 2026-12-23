@@ -1,68 +1,64 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # ==============================================================================
 # Script: load-test.sh
-# Mục đích: Kiểm thử tải (Load Testing) và phân tích hiệu năng hệ thống phân tán
-# Đáp ứng tiêu chí điểm cộng: "Có kiểm thử tải và phân tích kết quả (+0.25đ)"
+# Mục đích: Kiểm thử tải đồng thời thực tế (dùng xargs -P hoặc ApacheBench `ab`)
+# Cách dùng:
+#   ./scripts/load-test.sh http://<PUBLIC_IP>/health 200 10
 # ==============================================================================
+set -Eeuo pipefail
 
-TARGET_URL="${1:-http://localhost:30080/health}"
+TARGET_URL="${1:-http://127.0.0.1/health}"
 TOTAL_REQUESTS="${2:-200}"
 CONCURRENCY="${3:-10}"
 
-echo "=========================================================="
-echo "⚡ BẮT ĐẦU KIỂM THỬ TẢI (LOAD TESTING)"
-echo "Target URL: $TARGET_URL"
-echo "Tổng số requests: $TOTAL_REQUESTS | Độ đồng thời: $CONCURRENCY"
-echo "=========================================================="
-
-START_TIME=$(date +%s%N)
-SUCCESS=0
-FAILED=0
-
-# Chạy test tải bằng cURL đa luồng
-echo "Đang gửi requests..."
-for ((i=1; i<=TOTAL_REQUESTS; i++)); do
-    STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$TARGET_URL" || echo "000")
-    if [ "$STATUS" -eq 200 ]; then
-        SUCCESS=$((SUCCESS + 1))
-    else
-        FAILED=$((FAILED + 1))
-    fi
-    
-    # Progress indicator
-    if (( i % 20 == 0 )); then
-        echo -n "."
-    fi
-done
-echo ""
-
-END_TIME=$(date +%s%N)
-ELAPSED_MS=$(( (END_TIME - START_TIME) / 1000000 ))
-ELAPSED_SEC=$(awk -v ms="$ELAPSED_MS" 'BEGIN { printf "%.2f", ms / 1000 }')
-RPS=$(awk -v req="$TOTAL_REQUESTS" -v sec="$ELAPSED_SEC" 'BEGIN { if (sec > 0) printf "%.2f", req / sec; else printf "0" }')
-AVG_LATENCY=$(awk -v ms="$ELAPSED_MS" -v req="$TOTAL_REQUESTS" 'BEGIN { if (req > 0) printf "%.2f", ms / req; else printf "0" }')
+if ! [[ "$TOTAL_REQUESTS" =~ ^[0-9]+$ ]] || [ "$TOTAL_REQUESTS" -le 0 ]; then
+  echo "ERROR: TOTAL_REQUESTS must be a positive integer." >&2
+  exit 1
+fi
+if ! [[ "$CONCURRENCY" =~ ^[0-9]+$ ]] || [ "$CONCURRENCY" -le 0 ]; then
+  echo "ERROR: CONCURRENCY must be a positive integer." >&2
+  exit 1
+fi
 
 echo "=========================================================="
-echo "📊 BÁO CÁO KẾT QUẢ KIỂM THỬ TẢI (LOAD TEST RESULTS):"
-echo "----------------------------------------------------------"
-echo "Tổng thời gian thực thi : $ELAPSED_SEC giây"
-echo "Số requests thành công  : $SUCCESS / $TOTAL_REQUESTS ($(( SUCCESS * 100 / TOTAL_REQUESTS ))%)"
-echo "Số requests thất bại    : $FAILED"
-echo "Thông lượng (Throughput): $RPS requests/giây"
-echo "Độ trễ trung bình       : $AVG_LATENCY ms/request"
+echo "LOAD TEST"
+echo "Target URL   : ${TARGET_URL}"
+echo "Total reqs   : ${TOTAL_REQUESTS}"
+echo "Concurrency  : ${CONCURRENCY}"
+echo "Started at   : $(date -Iseconds)"
 echo "=========================================================="
 
-# Lưu kết quả ra file docs/test-results.md
-cat <<EOF > docs/test-results.md
-# KẾT QUẢ KIỂM THỬ TẢI (LOAD TESTING REPORT)
-* **Thời gian thực hiện**: $(date)
-* **Mục tiêu kiểm thử**: $TARGET_URL
-* **Tổng số requests**: $TOTAL_REQUESTS
-* **Số requests thành công (HTTP 200)**: $SUCCESS
-* **Số requests thất bại**: $FAILED
-* **Thông lượng (Throughput)**: $RPS reqs/sec
-* **Độ trễ phản hồi trung bình**: $AVG_LATENCY ms
-* **Đánh giá**: Hệ thống duy trì độ ổn định tuyệt đối (100% Availability), không có hiện tượng nghẽn cổ chai nhờ cơ chế phân tán tải qua Kubernetes Service và 2 Worker Nodes.
-EOF
+TMP_FILE="$(mktemp)"
+trap 'rm -f "$TMP_FILE"' EXIT
 
-echo "📄 Đã xuất báo cáo chi tiết vào: docs/test-results.md"
+START_MS="$(date +%s%3N)"
+seq 1 "$TOTAL_REQUESTS" | xargs -P "$CONCURRENCY" -I{} sh -c '
+  curl -s -o /dev/null -w "%{http_code} %{time_total}\n" --max-time 10 "$1" || echo "000 10.0"
+' _ "$TARGET_URL" > "$TMP_FILE"
+END_MS="$(date +%s%3N)"
+
+ELAPSED_MS="$(( END_MS - START_MS ))"
+awk -v elapsed_ms="$ELAPSED_MS" -v total="$TOTAL_REQUESTS" '
+  {
+    code = $1
+    t_ms = $2 * 1000
+    if (code >= 200 && code < 300) ok++; else fail++
+    sum += t_ms
+    if (NR == 1 || t_ms < min) min = t_ms
+    if (NR == 1 || t_ms > max) max = t_ms
+    codes[code]++
+  }
+  END {
+    sec = elapsed_ms / 1000.0
+    rps = (sec > 0) ? (total / sec) : 0
+    avg = (NR > 0) ? (sum / NR) : 0
+    printf "Elapsed time : %.2f s\n", sec
+    printf "HTTP 2xx     : %d / %d (%.2f%%)\n", ok, total, (ok * 100.0) / total
+    printf "Non-2xx/Err  : %d\n", fail
+    printf "Throughput   : %.2f req/s\n", rps
+    printf "Latency (ms) : min=%.2f avg=%.2f max=%.2f\n", min, avg, max
+    print  "Status codes :"
+    for (c in codes) printf "  HTTP %s: %d\n", c, codes[c]
+  }
+' "$TMP_FILE"
+echo "=========================================================="

@@ -1,106 +1,103 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # ==============================================================================
 # Script: backup-restore-db.sh
-# Mục đích: Tự động sao lưu và khôi phục cơ sở dữ liệu Todo App (K8s & Docker)
+# Mục đích: Sao lưu và kiểm chứng khôi phục PostgreSQL bằng pg_dump / pg_restore
+# (Dùng Docker Compose service `db`, KHÔNG dùng -t khi xuất binary dump.)
+#
+# Cách dùng:
+#   ./scripts/backup-restore-db.sh backup
+#   ./scripts/backup-restore-db.sh verify-restore <duong-dan-file.dump>
 # ==============================================================================
+set -Eeuo pipefail
 
-set -e
-
-NAMESPACE="cloud-web-app"
-BACKUP_DIR="./backups"
-TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
-mkdir -p "$BACKUP_DIR"
+BACKUP_DIR="${BACKUP_DIR:-./backups}"
+TIMESTAMP="$(date +"%Y%m%d_%H%M%S")"
 
 usage() {
-    echo "Cách sử dụng: $0 {backup|restore <file_tar_gz>|simulate-disaster}"
-    echo ""
-    echo "  backup              : Sao lưu database Todo App từ Pod K8s hoặc Docker Container"
-    echo "  restore <file>      : Khôi phục database Todo App từ file sao lưu"
-    echo "  simulate-disaster   : Giả lập thảm họa xóa nhầm dữ liệu để kiểm chứng restore"
-    exit 1
+  echo "Usage: $0 {backup|verify-restore <backup_file.dump>}" >&2
+  exit 1
 }
 
-detect_environment() {
-    if which kubectl &>/dev/null && kubectl get namespace "$NAMESPACE" &>/dev/null; then
-        K8S_POD=$(kubectl get pods -n "$NAMESPACE" -l app=backend --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
-        if [ -n "$K8S_POD" ]; then
-            ENV_TYPE="k8s"
-            TARGET_ID="$K8S_POD"
-            return
-        fi
-    fi
-
-    if docker ps --filter "name=todo-backend" --filter "status=running" -q | grep -q .; then
-        ENV_TYPE="docker"
-        TARGET_ID="todo-backend-v1.0"
-        return
-    fi
-
-    echo "❌ Không tìm thấy Backend Pod trên Kubernetes hoặc Docker container 'todo-backend-v1.0' đang chạy!"
+ensure_db_running() {
+  if ! docker compose ps --status running db --quiet | grep -q .; then
+    echo "ERROR: Docker Compose service 'db' is not running." >&2
     exit 1
+  fi
 }
 
-ACTION="$1"
-detect_environment
+get_db_env() {
+  DB_ADMIN="$(docker compose exec -T db printenv POSTGRES_USER | tr -d '\r')"
+  DB_NAME="$(docker compose exec -T db printenv POSTGRES_DB | tr -d '\r')"
+}
 
+ACTION="${1:-}"
 case "$ACTION" in
-    backup)
-        BACKUP_FILE="$BACKUP_DIR/todo_db_backup_${TIMESTAMP}.tar.gz"
-        echo "=========================================================="
-        echo "📦 BẮT ĐẦU SAO LƯU DATABASE TODO APP TỪ: [$ENV_TYPE] ($TARGET_ID)"
-        echo "=========================================================="
+  backup)
+    ensure_db_running
+    get_db_env
+    mkdir -p "$BACKUP_DIR"
+    DUMP_FILE="${BACKUP_DIR}/${DB_NAME}_${TIMESTAMP}.dump"
 
-        if [ "$ENV_TYPE" = "k8s" ]; then
-            kubectl exec -n "$NAMESPACE" "$TARGET_ID" -- tar -czf /tmp/db_dump.tar.gz -C /app/data .
-            kubectl cp "$NAMESPACE/$TARGET_ID:/tmp/db_dump.tar.gz" "$BACKUP_FILE"
-            kubectl exec -n "$NAMESPACE" "$TARGET_ID" -- rm -f /tmp/db_dump.tar.gz
-        else
-            docker exec "$TARGET_ID" tar -czf /tmp/db_dump.tar.gz -C /app/data .
-            docker cp "$TARGET_ID:/tmp/db_dump.tar.gz" "$BACKUP_FILE"
-            docker exec "$TARGET_ID" rm -f /tmp/db_dump.tar.gz
-        fi
+    echo ">>> Backing up database '${DB_NAME}' with pg_dump -Fc (no -t)..."
+    docker compose exec -T db pg_dump -U "$DB_ADMIN" -d "$DB_NAME" -Fc > "$DUMP_FILE"
 
-        echo "✅ Sao lưu thành công! File lưu tại: $BACKUP_FILE"
-        ls -lh "$BACKUP_FILE"
-        ;;
+    if [ ! -s "$DUMP_FILE" ]; then
+      echo "ERROR: Dump file is empty." >&2
+      rm -f "$DUMP_FILE"
+      exit 1
+    fi
 
-    restore)
-        RESTORE_FILE="$2"
-        if [ -z "$RESTORE_FILE" ] || [ ! -f "$RESTORE_FILE" ]; then
-            echo "❌ Lỗi: Vui lòng chỉ định đường dẫn file backup hợp lệ (.tar.gz)!"
-            exit 1
-        fi
+    echo "OK: Backup saved to ${DUMP_FILE}"
+    ls -lh "$DUMP_FILE"
+    echo "Note: pg_dump backs up a single database only (not cluster-wide roles/config)."
+    echo "      Do NOT commit .dump files to Git."
+    ;;
 
-        echo "=========================================================="
-        echo "🔄 BẮT ĐẦU KHÔI PHỤC DATABASE TODO APP LÊN [$ENV_TYPE]: $TARGET_ID"
-        echo "=========================================================="
+  verify-restore)
+    DUMP_FILE="${2:-}"
+    if [ -z "$DUMP_FILE" ] || [ ! -f "$DUMP_FILE" ]; then
+      echo "ERROR: Valid .dump file path is required." >&2
+      usage
+    fi
 
-        if [ "$ENV_TYPE" = "k8s" ]; then
-            kubectl cp "$RESTORE_FILE" "$NAMESPACE/$TARGET_ID:/tmp/restore.tar.gz"
-            kubectl exec -n "$NAMESPACE" "$TARGET_ID" -- sh -c "tar -xzf /tmp/restore.tar.gz -C /app/data/ && rm -f /tmp/restore.tar.gz"
-            kubectl rollout restart deployment/backend-deployment -n "$NAMESPACE"
-        else
-            docker cp "$RESTORE_FILE" "$TARGET_ID:/tmp/restore.tar.gz"
-            docker exec "$TARGET_ID" sh -c "tar -xzf /tmp/restore.tar.gz -C /app/data/ && rm -f /tmp/restore.tar.gz"
-            docker restart "$TARGET_ID"
-        fi
+    ensure_db_running
+    get_db_env
+    RESTORE_DB="${DB_NAME}_restore_${TIMESTAMP}"
 
-        echo "🎉 Khôi phục database Todo App thành công!"
-        ;;
+    echo ">>> Creating fresh target database '${RESTORE_DB}'..."
+    docker compose exec -T db createdb -U "$DB_ADMIN" "$RESTORE_DB"
 
-    simulate-disaster)
-        echo "⚠️  Giả lập xóa dữ liệu Todo App trên $TARGET_ID..."
-        if [ "$ENV_TYPE" = "k8s" ]; then
-            kubectl exec -n "$NAMESPACE" "$TARGET_ID" -- sh -c "rm -f /app/data/*.json"
-            kubectl rollout restart deployment/backend-deployment -n "$NAMESPACE"
-        else
-            docker exec "$TARGET_ID" sh -c "rm -f /app/data/*.json"
-            docker restart "$TARGET_ID"
-        fi
-        echo "👉 Để khôi phục lại dữ liệu, chạy lệnh: $0 restore <file_backup_vua_tao>"
-        ;;
+    echo ">>> Restoring dump into '${RESTORE_DB}' and measuring duration..."
+    START_NS="$(date +%s%N)"
+    docker compose exec -T db pg_restore -U "$DB_ADMIN" -d "$RESTORE_DB" --exit-on-error < "$DUMP_FILE"
+    END_NS="$(date +%s%N)"
+    ELAPSED_MS="$(( (END_NS - START_NS) / 1000000 ))"
 
-    *)
-        usage
-        ;;
+    echo ">>> Restore completed in ${ELAPSED_MS} ms."
+    echo ">>> Comparing table list, row counts, and data checksums between '${DB_NAME}' and '${RESTORE_DB}':"
+
+    for TABLE in users tasks; do
+      SRC_COUNT="$(docker compose exec -T db psql -U "$DB_ADMIN" -d "$DB_NAME" -Atc "SELECT count(*) FROM ${TABLE};" | tr -d '\r')"
+      DST_COUNT="$(docker compose exec -T db psql -U "$DB_ADMIN" -d "$RESTORE_DB" -Atc "SELECT count(*) FROM ${TABLE};" | tr -d '\r')"
+      SRC_HASH="$(docker compose exec -T db psql -U "$DB_ADMIN" -d "$DB_NAME" -Atc "SELECT md5(COALESCE(string_agg(row_to_json(t)::text, ',' ORDER BY t.id), '')) FROM ${TABLE} t;" | tr -d '\r')"
+      DST_HASH="$(docker compose exec -T db psql -U "$DB_ADMIN" -d "$RESTORE_DB" -Atc "SELECT md5(COALESCE(string_agg(row_to_json(t)::text, ',' ORDER BY t.id), '')) FROM ${TABLE} t;" | tr -d '\r')"
+
+      echo "  Table '${TABLE}': source_rows=${SRC_COUNT}, restore_rows=${DST_COUNT}, source_md5=${SRC_HASH}, restore_md5=${DST_HASH}"
+      if [ "$SRC_COUNT" != "$DST_COUNT" ] || [ "$SRC_HASH" != "$DST_HASH" ]; then
+        echo "ERROR: Verification mismatch on table '${TABLE}'!" >&2
+        exit 1
+      fi
+    done
+
+    echo ">>> Verifying schema structure on '${RESTORE_DB}':"
+    docker compose exec -T db psql -U "$DB_ADMIN" -d "$RESTORE_DB" -c "\dt" -c "\d users" -c "\d tasks"
+
+    echo "OK: Restore verification passed on '${RESTORE_DB}' (${ELAPSED_MS} ms)."
+    echo "Limits: Tested within the same PostgreSQL cluster (does NOT verify full host loss, PITR, off-site backup, or automatic failover)."
+    echo "Cleanup temp DB when done: docker compose exec db dropdb -U ${DB_ADMIN} ${RESTORE_DB}"
+    ;;
+
+  *)
+    usage
+    ;;
 esac

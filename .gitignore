@@ -1,0 +1,41 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.env
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+
+# Database dumps & backups
+*.dump
+*.sql.gz
+*.tar.gz
+*.bak
+backups/
+
+# Dependencies & build output
+node_modules/
+frontend/dist/
+dist/
+coverage/
+
+# Terraform state & local files
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!terraform.tfvars.example
+crash.log
+override.tf
+override.tf.json
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+.Rhistory

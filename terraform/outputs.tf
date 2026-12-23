@@ -1,19 +1,29 @@
-output "control_plane_public_ip" {
-  description = "Địa chỉ IP công khai của Node Control Plane (cp)"
-  value       = aws_instance.control_plane.public_ip
+output "instance_id" {
+  description = "ID máy ảo EC2"
+  value       = aws_instance.app_server.id
 }
 
-output "worker_1_public_ip" {
-  description = "Địa chỉ IP công khai của Worker Node 1 (worker1)"
-  value       = aws_instance.worker_1.public_ip
+output "public_ip" {
+  description = "Địa chỉ IP công khai duy nhất của EC2"
+  value       = aws_instance.app_server.public_ip
 }
 
-output "worker_2_public_ip" {
-  description = "Địa chỉ IP công khai của Worker Node 2 (worker2)"
-  value       = aws_instance.worker_2.public_ip
+output "app_url" {
+  description = "URL công khai truy cập ứng dụng"
+  value       = "http://${aws_instance.app_server.public_ip}"
 }
 
-output "web_app_access_url" {
-  description = "Đường dẫn truy cập Todo App qua NodePort 30080"
-  value       = "http://${aws_instance.worker_1.public_ip}:30080"
+output "health_url" {
+  description = "URL kiểm tra trạng thái /health"
+  value       = "http://${aws_instance.app_server.public_ip}/health"
+}
+
+output "cloudwatch_log_group" {
+  description = "Tên CloudWatch Log Group lưu log container (retention 7 ngày)"
+  value       = aws_cloudwatch_log_group.app.name
+}
+
+output "ssh_command" {
+  description = "Lệnh SSH mẫu vào máy ảo EC2"
+  value       = "ssh -i /path/to/${var.key_name}.pem ubuntu@${aws_instance.app_server.public_ip}"
 }

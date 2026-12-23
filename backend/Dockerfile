@@ -1,26 +1,18 @@
-# ==========================================
-# Production Dockerfile for Backend Service
-# ==========================================
-FROM node:18-alpine
+FROM node:20-alpine
 
-# Set working directory inside container
 WORKDIR /app
 
-# Copy package descriptors first to leverage Docker layer caching
+# Copy package manifests first to leverage Docker layer cache
 COPY package*.json ./
+RUN npm ci --omit=dev
 
-# Install only production dependencies cleanly and fast
-RUN npm ci --only=production || npm install --production
+# Copy application source
+COPY server.js seed.js ./
 
-# Copy remaining source code
-COPY . .
-
-# Set container environment variables
 ENV NODE_ENV=production
-ENV APP_VERSION=v1.0
-
-# Expose backend port
 EXPOSE 5000
 
-# Start backend application
+# Run as non-root built-in node user
+USER node
+
 CMD ["node", "server.js"]

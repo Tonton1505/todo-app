@@ -1,0 +1,27 @@
+# Override dùng trên AWS EC2 để gửi log container sang AWS CloudWatch Logs
+# Chạy kèm file chính:
+#   docker compose -f docker-compose.yml -f docker-compose.cloud.yml up -d
+services:
+  db:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:-ap-southeast-1}
+        awslogs-group: ${AWS_CLOUDWATCH_LOG_GROUP:-/todo-app/production}
+        awslogs-stream: db
+
+  backend:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:-ap-southeast-1}
+        awslogs-group: ${AWS_CLOUDWATCH_LOG_GROUP:-/todo-app/production}
+        awslogs-stream: backend
+
+  frontend:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:-ap-southeast-1}
+        awslogs-group: ${AWS_CLOUDWATCH_LOG_GROUP:-/todo-app/production}
+        awslogs-stream: frontend
