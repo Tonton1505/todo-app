@@ -15,7 +15,7 @@
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **`cp`** | `control-plane` | `c7i-flex.large` | Ubuntu 26.04.1 LTS / `7.0.0-1021-aws` | `containerd://2.2.2` | `172.31.6.186` | `65.0.106.149` |
 | **`worker1`** | Worker Node 1 | `t3.small` | Ubuntu 26.04.1 LTS / `7.0.0-1021-aws` | `containerd://2.2.2` | `172.31.9.151` | `13.232.185.4` |
-| **`worker2`** | Worker Node 2 | `t3.small` | Ubuntu 26.04.1 LTS / `7.0.0-1021-aws` | `containerd://2.2.2` | `172.31.11.176` | `13.203.78.19` |
+| **`worker2`** | Worker Node 2 | `t3.small` | Ubuntu 26.04.1 LTS / `7.0.0-1021-aws` | `containerd://2.2.2` | `172.31.11.176` | `13.203.157.83` |
 
 ---
 
@@ -34,7 +34,7 @@
    * **Frontend (`tonton15/todo-frontend:v1.0`)**: `replicas: 2`, `podAntiAffinity`, override `ConfigMap` Nginx DNS resolver sang CoreDNS Kubernetes (`10.96.0.10`), `Service` `NodePort` cổng **`30080`**.
 
 * **URL công khai kiểm thử:**
-  * Web UI: `http://13.232.185.4:30080` (hoặc `http://13.203.78.19:30080`)
+  * Web UI: `http://13.232.185.4:30080` (hoặc `http://13.203.157.83:30080`)
   * Healthcheck: `http://13.232.185.4:30080/health`
 
 ---
@@ -65,6 +65,7 @@
 1. **Lỗi `Invalid BASE64 encoding of user data` trên AWS Console:** do script `01-setup-prerequisites.sh` có ký tự tiếng Việt/emoji. **Cách xử lý:** viết lại bản ASCII sạch `scripts/cloud/01-setup-k8s-node.sh` và chạy qua `scp`/`ssh`.
 2. **Xung đột sửa rule Security Group (`already exists`):** khi sửa đè trực tiếp rule cũ trên Console AWS bị trùng `22`/`6443`. **Cách xử lý:** xóa sạch rule cũ, lưu, rồi thêm mới đúng 4 rule tối thiểu.
 3. **Nginx trả về `502 Bad Gateway` khi đưa từ Docker Compose sang K8s:** file `frontend/nginx.conf` dùng Docker DNS `127.0.0.11`. **Cách xử lý:** mount `ConfigMap` override `default.conf` dùng CoreDNS Kubernetes (`10.96.0.10`) trỏ `http://backend.todo-app.svc.cluster.local:5000` mà không cần rebuild image của Bảo Minh.
+4. **Public IP của `worker2` tự đổi sau khi Stop/Start kiểm thử chịu lỗi:** từ `13.203.78.19` đổi sang `13.203.157.83` làm endpoint cũ bị timeout. **Cách xử lý:** cập nhật IP mới trong báo cáo/tài liệu bàn giao; trong môi trường production nên gắn Elastic IP hoặc đặt Load Balancer/Domain phía trước.
 
 ---
 
