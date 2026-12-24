@@ -11,6 +11,7 @@
 * **Lý do chọn:** Tài khoản AWS Free Tier hỗ trợ sẵn cả `c7i-flex.large` (`2 vCPU, 4 GiB RAM`) và `t3.small` (`2 vCPU, 2 GiB RAM`) ở nhãn *Free tier eligible*, đủ tài nguyên chạy cụm Kubernetes 3 node ổn định với chi phí tối ưu.
 
 ### Thông số 3 máy ảo AWS EC2 thực tế
+*(Ảnh Console xác nhận 3/3 `Running` / `3/3 checks passed`: [`docs/evidence/ec2-instances-3-running.png`](../evidence/ec2-instances-3-running.png); ảnh terminal `kubectl get nodes/pods/svc` đã che IP admin: [`docs/evidence/k8s-nodes-pods-svc-masked.png`](../evidence/k8s-nodes-pods-svc-masked.png).)*
 | Node | Vai trò | Instance Type | OS / Kernel | Runtime | Private IP | Public IP |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **`cp`** | `control-plane` | `c7i-flex.large` | Ubuntu 26.04.1 LTS / `7.0.0-1021-aws` | `containerd://2.2.2` | `172.31.6.186` | `65.0.106.149` |
@@ -42,24 +43,26 @@
 ## 3. Quản lý Cấu hình, Secret, MFA, IAM & Firewall
 * **Cấu hình & Secret:** Biến thường đặt trong `ConfigMap` (`k8s/01-configmap.yaml`); mật khẩu DB (`POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, `DB_PASSWORD`) và `JWT_SECRET` đặt trong `Secret` (`k8s/02-secret.yaml`, đã chặn trong `.gitignore`, trên Git chỉ có `02-secret.example.yaml`).
 * **Bảo mật tài khoản Cloud:**
-  * Bật **MFA** (xác thực đa yếu tố) trên tài khoản AWS root. *(Chờ đính kèm ảnh minh chứng `evidence/05-iam-mfa-budget.png` đã che thông tin nhạy cảm.)*
-  * Tạo **IAM user riêng** (quyền vừa đủ cho thao tác EC2 hằng ngày, không dùng root).
-* **Cách tạo 3 EC2:** *(cần ghi rõ thực tế đã tạo tay trên AWS Console hay bằng IaC khi đưa vào báo cáo PDF).*
-* **Security Group (`k8s-cluster-sg` — `sg-0228865812c4df79f`):**
-  * `SSH` (`22`): giới hạn IP quản trị `/32` *(cần xác nhận lại rule trước khi chấm)*.
-  * `Custom TCP` (`6443`): Kubernetes API Server *(cần xác nhận giới hạn chỉ nội bộ VPC/SG và IP admin, không mở `0.0.0.0/0`)*.
-  * `Custom TCP` (`30080`): truy cập Web Frontend qua NodePort.
+  * **MFA (xác minh ngày `24/12/2026`):** Tài khoản đăng nhập qua phương thức **Google**; ảnh chụp trang `Bảo mật` (`docs/evidence/mfa-status-masked.png`) ghi nhận thực tế **chưa đăng ký thiết bị MFA** (*"Bạn chưa đăng ký bất kỳ MFA thiết bị nào."*). *Khuyến nghị bật MFA bằng ứng dụng Authenticator trong môi trường production.*
+  * **IAM user riêng:** `hieu-cloud-admin` (ảnh đã che ARN Account ID tại `docs/evidence/iam-user-masked.png`; *chưa kèm ảnh chụp policy quyền hạn chi tiết*).
+* **Cách tạo 3 EC2:** Tạo trực tiếp qua giao diện **AWS Management Console** (*Launch Instance wizard*, Security Group gốc `launch-wizard-1` tạo lúc `2026-12-23T14:59:17Z`), không dùng Terraform/IaC.
+* **Security Group (`k8s-cluster-sg` — `sg-0228865812c4df79f`, ảnh đã che Account ID/IP admin tại [`docs/evidence/sg-k8s-cluster-masked.png`](../evidence/sg-k8s-cluster-masked.png)):**
+  * `SSH` (`22`): giới hạn đúng **1 IP quản trị `/32`** (đã xác minh).
+  * `Custom TCP` (`6443`): giới hạn đúng **1 IP quản trị `/32`** (đã xác minh, **không** mở `0.0.0.0/0`).
+  * `Custom TCP` (`30080`): mở `0.0.0.0/0` để truy cập Web Frontend qua NodePort.
   * `All traffic` nội bộ từ chính `sg-0228865812c4df79f`: giao tiếp Flannel & cụm K8s.
   * **Khóa kín cổng `5000` (Backend) và `5432` (PostgreSQL)** khỏi Internet.
 * **Giới hạn DB HA cần ghi rõ trong báo cáo:** PostgreSQL (`k8s/03-postgres.yaml`) dùng `hostPath` gắn cố định trên `worker1`; nếu `worker1` ngừng hoạt động thì chỉ `backend`/`frontend` có replica dự phòng, **database không tự chuyển sang `worker2`**.
-* **AWS Budget Alert:** thiết lập mức `$5/tháng`, cảnh báo `20% / 60% / 100%` (`$1 / $3 / $5`) gửi email cả 3 thành viên. *(Lưu ý: Budget alert chỉ gửi cảnh báo, **không tự tắt** tài nguyên.)*
+* **AWS Budget Alert & Free Tier:**
+  * Thiết lập ngân sách `$5.00/tháng` (ảnh [`docs/evidence/aws-budgets.jpg`](../evidence/aws-budgets.jpg) — `0,00 USD / 0,00%`, trạng thái `ĐƯỢC RỒI`). *Cần bấm xác minh email nhận cảnh báo (đang hiện banner vàng "Người nhận email cần xác minh").*
+  * Ảnh thanh toán Free Tier đã che số thẻ Visa ([`docs/evidence/billing-free-tier-masked.png`](../evidence/billing-free-tier-masked.png)): số tiền phải trả **`$0.00`**, còn **`$100`** tín dụng Free Tier (`183 ngày`). *(Lưu ý: Budget alert chỉ gửi cảnh báo, **không tự tắt** tài nguyên.)*
 
 ---
 
 ## 4. Giám sát (Logs & Metrics) và Kịch bản Chịu lỗi
-* **Application Logs (T7):** xem log trực tiếp không lộ mật khẩu/token bằng `kubectl logs -n todo-app -l app=backend --tail=100` (ghi nhận cả request thường HTTP 200 và request lỗi thử nghiệm HTTP 400).
-* **CloudWatch Metrics:** theo dõi miễn phí `CPUUtilization`, `NetworkIn`, `NetworkOut` của 3 EC2 trong **CloudWatch → Metrics → EC2**; chụp lại biểu đồ trước/trong khi Duy Anh chạy `scripts/load-test.sh`.
-* **Kịch bản chịu lỗi (Fault Tolerance):** dừng `worker2` trên AWS Console → `kubectl get nodes -w` ghi nhận `worker2` chuyển `NotReady` → Pod `backend`/`frontend` trên `worker2` được Kubernetes tự động lập lịch lại sang `worker1` → ứng dụng vẫn phục vụ bình thường qua `http://<PUBLIC_IP_WORKER1>:30080`. *(Chờ chạy thật `scripts/cloud/03-collect-failover-evidence.sh` và lưu log vào `docs/cloud-hieu/failover-log-aws-*.txt`.)*
+* **Application Logs (T7):** xem log trực tiếp không lộ mật khẩu/token bằng `kubectl logs -n todo-app -l app=backend --tail=100` (đã ghi nhận cả `status:200` và `status:400`, ảnh [`docs/evidence/t7-k8s-backend-logs.jpg`](../evidence/t7-k8s-backend-logs.jpg)).
+* **CloudWatch Metrics:** theo dõi miễn phí `CPUUtilization`, `NetworkIn`, `NetworkOut` của `worker1` (`i-037bb4dbfa27e9fbc`) tại ảnh [`docs/evidence/cloudwatch-worker1.jpg`](../evidence/cloudwatch-worker1.jpg) (`04:45–05:45 UTC`, `CPUUtilization` ổn định ~`2.5%`, `NetworkIn` đạt đỉnh ~`331.84K` lúc `05:40 UTC`).
+* **Kịch bản chịu lỗi (Fault Tolerance):** dừng `worker2` trên AWS Console → `./scripts/cloud/03-collect-failover-evidence.sh` lúc `2026-12-24 05:56:50 UTC` (ảnh [`docs/evidence/failover-worker2-notready.jpg`](../evidence/failover-worker2-notready.jpg)) ghi nhận `worker2` **`NotReady`**, `cp` và `worker1` vẫn **`Ready`**, event `Warning NodeNotReady` xuất hiện trên pod ở `worker2` (`2m9s` — chưa bị evict vì thời gian chờ mặc định K8s ~5 phút), đồng thời `db`/`backend`/`frontend` trên `worker1` vẫn `1/1 Running`. *(File text gốc `docs/cloud-hieu/failover-log-aws-20261224_055650.txt` hiện nằm trên máy `cp`, cần push lên Git.)*
 
 ---
 
@@ -67,6 +70,7 @@
 1. **Lỗi `Invalid BASE64 encoding of user data` trên AWS Console:** do script `01-setup-prerequisites.sh` có ký tự tiếng Việt/emoji. **Cách xử lý:** viết lại bản ASCII sạch `scripts/cloud/01-setup-k8s-node.sh` và chạy qua `scp`/`ssh`.
 2. **Xung đột sửa rule Security Group (`already exists`):** khi sửa đè trực tiếp rule cũ trên Console AWS bị trùng `22`/`6443`. **Cách xử lý:** xóa sạch rule cũ, lưu, rồi thêm mới đúng 4 rule tối thiểu.
 3. **Nginx trả về `502 Bad Gateway` khi đưa từ Docker Compose sang K8s:** file `frontend/nginx.conf` dùng Docker DNS `127.0.0.11`. **Cách xử lý:** mount `ConfigMap` override `default.conf` dùng CoreDNS Kubernetes (`10.96.0.10`) trỏ `http://backend.todo-app.svc.cluster.local:5000` mà không cần rebuild image của Bảo Minh.
+4. **Public IP của `worker2` tự đổi sau khi Stop/Start kiểm thử chịu lỗi:** từ `13.203.78.19` đổi sang `13.203.157.83` làm endpoint cũ bị timeout. **Cách xử lý:** cập nhật IP mới trong báo cáo/tài liệu bàn giao; trong môi trường production nên gắn Elastic IP hoặc đặt Load Balancer/Domain phía trước.
 
 ---
 

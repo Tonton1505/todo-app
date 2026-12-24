@@ -13,7 +13,7 @@
 
 | Mã | Tình huống | Kết quả mong đợi | Trạng thái | Ghi chú / Ảnh minh chứng |
 | :--- | :--- | :--- | :---: | :--- |
-| T1 | Mở URL công khai | Trang web hiển thị bình thường | PASS | `GET http://13.232.185.4:30080/` → `200 HTML`, giao diện cuối kỳ sạch (không còn telemetry giả giữa kỳ). *Nên đính kèm ảnh chụp trình duyệt thấy thanh địa chỉ URL trong báo cáo.* |
+| T1 | Mở URL công khai | Trang web hiển thị bình thường | PASS | `GET http://13.232.185.4:30080/` → `200 HTML`, giao diện cuối kỳ sạch (không còn telemetry giả giữa kỳ). Ảnh: [`docs/evidence/t1-live-web.png`](evidence/t1-live-web.png) & [`docs/evidence/t1-t3-live-web-dashboard.jpg`](evidence/t1-t3-live-web-dashboard.jpg) *(nên chụp bổ sung kèm thanh URL trình duyệt nếu chèn vào báo cáo PDF)*. |
 | T2 | Đăng ký và đăng nhập | Người dùng truy cập được chức năng cá nhân; user khác không xem/sửa/xóa được dữ liệu của nhau | PASS | Sai mật khẩu → `401`; đăng nhập `demo1@example.test` → `200` + JWT; `/api/auth/me` khớp; đăng ký trùng `DEMO1@EXAMPLE.TEST` → `409`; `demo2@example.test` đăng nhập được (`total=2`) và gọi `GET/PUT/DELETE` vào task của `demo1` → đều trả `404`. *(Không lưu mật khẩu trong Git.)* |
 | T3 | Thêm, sửa, xóa công việc | Đổi tên, mô tả, thời hạn, trạng thái; lọc `Chưa hoàn thành` / `Đã hoàn thành`; dữ liệu thay đổi đúng trong DB | PASS | `demo1@example.test` có sẵn `total=8` (`pending=4`, `completed=4`, tổng bộ lọc khớp `total`); `POST` → `201`, `PUT` đổi đủ trường → `200`, `PATCH` toggle `completed` → `200`, `DELETE` → `200`, `GET` lại → `404` (đã dọn task tạm). |
 | T4 | Khởi động lại ứng dụng | Dữ liệu vẫn còn sau khi restart/tạo lại container gắn lại named volume | PASS | Trên AWS `cp` (`172.31.6.186`): kiểm tra trước restart `users=2, tasks=10` → chạy `kubectl rollout restart deployment/db -n todo-app` → `deployment "db" successfully rolled out` → kiểm tra lại vẫn **`users=2, tasks=10`**. Ảnh: [`docs/evidence/t4-k8s-persistence.jpg`](evidence/t4-k8s-persistence.jpg). |
@@ -47,11 +47,11 @@
   - Lỗi / Non-2xx: `0`
   - Thông lượng: `19.39 req/s`
   - Độ trễ (ms): `min=273.49`, `avg=299.67`, `max=376.71`
-- **Đối chiếu với CPU/RAM/DB connections trên CloudWatch:** Đã có ảnh CloudWatch Metrics của `worker1` (`i-037bb4dbfa27e9fbc`, khung `04:45–05:45 UTC` ngày `24/12/2026`): `CPUUtilization` ổn định mức thấp (~`2.5%`), `NetworkIn` tăng vọt tới ~`331.84K` lúc `05:40 UTC` cùng `NetworkOut`. *(Lưu ý: khung giờ ảnh này không trùng thời điểm chạy `load-test.sh` lúc `01:37 +07:00` / `18:37 UTC` ngày `23/12/2026`; nếu cần đối chiếu sát từng giây thì chạy lại cùng lúc khi quay/chụp.)*
+- **Đối chiếu với CPU/RAM/DB connections trên CloudWatch:** Đã có ảnh CloudWatch Metrics của `worker1` (`i-037bb4dbfa27e9fbc`, khung `04:45–05:45 UTC` ngày `24/12/2026`, ảnh [`docs/evidence/cloudwatch-worker1.jpg`](evidence/cloudwatch-worker1.jpg)): `CPUUtilization` ổn định mức thấp (~`2.5%`), `NetworkIn` tăng vọt tới ~`331.84K` lúc `05:40 UTC` cùng `NetworkOut`. *(Lưu ý: khung giờ ảnh này không trùng thời điểm chạy `load-test.sh` lúc `01:37 +07:00` / `18:37 UTC` ngày `23/12/2026`; nếu cần đối chiếu sát từng giây thì chạy lại cùng lúc khi quay/chụp.)*
 
 ## 4. Kịch bản chịu lỗi (`worker2` `NotReady`)
 
-- **Lệnh đã chạy trên `cp`:** `./scripts/cloud/03-collect-failover-evidence.sh` (`2026-12-24 05:56:50 UTC`).
+- **Lệnh đã chạy trên `cp`:** `./scripts/cloud/03-collect-failover-evidence.sh` (`2026-12-24 05:56:50 UTC`, ảnh [`docs/evidence/failover-worker2-notready.jpg`](evidence/failover-worker2-notready.jpg)).
 - **Kết quả ghi nhận thực tế từ terminal:**
   - `cp` (`172.31.6.186`) và `worker1` (`172.31.9.151`): **`Ready`**; `worker2` (`172.31.11.176`): **`NotReady`**.
   - Các event `Warning NodeNotReady` xuất hiện trên `pod/backend-cfbff44f9-bq9n9` và `pod/frontend-8664bf965d-zwskx` (`2m9s` trước thời điểm chụp). Tại mốc này, pod trên `worker2` chưa bị evict vì thời gian chờ mặc định của Kubernetes là ~5 phút.
